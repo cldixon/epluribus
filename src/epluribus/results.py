@@ -201,6 +201,7 @@ class FieldView:
         Args:
             candidates: The options that stand. Others are struck from every ballot;
                 a ballot left with no candidate abstains. Default: every option.
+                An Enum option can be named by its member or its value.
             exclude: Options to strike, such as `"abstain"`.
             balance: A name to group by, such as `"model"`. Ballots are weighted so
                 that every group counts equally in total, and `win_shares`
@@ -228,10 +229,9 @@ class FieldView:
             scale=(self.spec.lo, self.spec.hi),
             missing=len(self._records) - len(present),
         )
-        keep = [o for o in (candidates or p.options) if o not in set(exclude)]
-        unknown = [o for o in exclude if o not in p.options]
-        if unknown:
-            raise ValueError(f"unknown options in exclude: {unknown}")
+        struck = {p.option(o) for o in exclude}
+        named = p.options if candidates is None else [p.option(o) for o in candidates]
+        keep = [o for o in named if o not in struck]
         return p.restrict(keep) if tuple(keep) != p.options else p
 
     def elect(

@@ -56,9 +56,13 @@ class Profile:
         scale: For score ballots, the lowest and highest allowed score, if declared.
         abstained: Weighted count of ballots that name no candidate: a choice of an
             option outside `candidates`, an empty ranking, or an approval ballot that
-            approves none. They are not counted.
+            approves none (including a score ballot with no score at or above the
+            approval threshold). They are not counted.
         missing: Records with no ballot: failed calls and `None` answers.
         strata_labels: The group of each stratum, when balanced.
+        balanced: True when every group counts equally. The weights are recomputed
+            whenever ballots abstain, so each group's counted ballots weigh the same
+            in total. `abstained` is weighted as the ballots were before they abstained.
     """
 
     type: BallotType
@@ -70,6 +74,7 @@ class Profile:
     abstained: float = 0.0
     missing: int = 0
     strata_labels: tuple[Any, ...] = field(default=())
+    balanced: bool = False
 
     # --- construction ---------------------------------------------------------------
 
@@ -104,6 +109,7 @@ class Profile:
         """
         options = tuple(options)
         norm = [normalize(type, options, b) for b in ballots]
+        _check_ballots(type, options, norm)
         labels: tuple[Any, ...] = ()
         if balance:
             if groups is None:
@@ -123,12 +129,10 @@ class Profile:
         strata = np.zeros((n_strata, len(distinct)))
         for i, b in enumerate(norm):
             strata[group_of[i] if group_of else 0, index[b]] += 1
-        sizes = strata.sum(axis=1)
-        if balance and labels:
-            weights = np.where(sizes > 0, sizes.sum() / (len(labels) * np.maximum(sizes, 1)), 0.0)
-        else:
-            weights = np.ones(n_strata)
-        p = cls(type, options, tuple(distinct), strata, weights, scale, 0.0, missing, labels)
+        weights = _balance(strata) if balance else np.ones(n_strata)
+        p = cls(
+            type, options, tuple(distinct), strata, weights, scale, 0.0, missing, labels, balance
+        )
         return p.restrict(options)
 
     # --- counts -----------------------------------------------------------------------
@@ -158,6 +162,15 @@ class Profile:
         )
 
     # --- reshaping --------------------------------------------------------------------
+
+    def option(self, name: Any) -> Any:
+        """The option `name` refers to: an option itself, or an Enum option's value."""
+        if name in self.options:
+            return name
+        for o in self.options:
+            if isinstance(o, Enum) and o.value == name:
+                return o
+        raise ValueError(f"unknown option {name!r}; options are {list(self.options)}")
 
     def remap(
         self,
@@ -192,15 +205,17 @@ class Profile:
             options=tuple(options) if options is not None else self.options,
             ballots=tuple(distinct),
             strata=strata,
+            weights=_balance(strata) if self.balanced else self.weights,
             abstained=self.abstained + dropped,
         )
 
     def restrict(self, candidates: Sequence[Any]) -> Profile:
-        """Keep only `candidates`. Ballots left with no candidate abstain."""
-        unknown = [c for c in candidates if c not in self.options]
-        if unknown:
-            raise ValueError(f"unknown candidates {unknown}; options are {list(self.options)}")
-        keep = tuple(o for o in self.options if o in set(candidates))
+        """Keep only `candidates`. Ballots left with no candidate abstain.
+
+        An Enum option can be named by its member or its value.
+        """
+        wanted = {self.option(c) for c in candidates}
+        keep = tuple(o for o in self.options if o in wanted)
         if not keep:
             raise ValueError("an election needs at least one candidate")
         keep_set = set(keep)
@@ -260,7 +275,9 @@ class Profile:
                 raise ValueError(msg)
             opts = self.options
             return self.remap(
-                lambda b: frozenset(o for o, s in zip(opts, b, strict=True) if s >= threshold),
+                lambda b: (
+                    frozenset(o for o, s in zip(opts, b, strict=True) if s >= threshold) or None
+                ),
                 type="approval",
             )
         raise ballot_error("approval", self.type)
@@ -280,7 +297,7 @@ class Profile:
         if self.type == "choice":
             for b, c in zip(self.ballots, self.counts, strict=True):
                 if b in remaining:
-                    tally[b] += c
+                    tally[b] += float(c)
                 else:
                     exhausted += c
             return tally, exhausted
@@ -290,7 +307,7 @@ class Profile:
                 top = tier & remaining
                 if top:
                     for o in top:
-                        tally[o] += c / len(top)
+                        tally[o] += float(c) / len(top)
                     break
             else:
                 exhausted += c
@@ -352,6 +369,34 @@ def normalize(type: BallotType, options: tuple[Any, ...], b: Any) -> Any:  # noq
     if len(values) != len(options):
         raise ValueError(f"a score ballot needs {len(options)} scores, got {len(values)}")
     return values
+
+
+def _balance(strata: np.ndarray) -> np.ndarray:
+    """Weights that give every non-empty stratum the same total; the sum stays the ballot count."""
+    sizes = strata.sum(axis=1)
+    groups = int((sizes > 0).sum())
+    if not groups:
+        return np.ones(len(sizes))
+    return np.where(sizes > 0, sizes.sum() / (groups * np.maximum(sizes, 1e-12)), 0.0)
+
+
+def _check_ballots(type: BallotType, options: tuple[Any, ...], ballots: list[Any]) -> None:
+    """Reject ballots that name an unknown option, or scores that aren't finite numbers."""
+    known = set(options)
+    for b in ballots:
+        if type == "choice":
+            named: set[Any] = {b}
+        elif type == "ranking":
+            named = set().union(*b) if b else set()
+        elif type == "approval":
+            named = set(b)
+        else:
+            if not all(np.isfinite(b)):
+                raise ValueError(f"a score ballot has a score that isn't a finite number: {b}")
+            continue
+        if not named <= known:
+            msg = f"a ballot names {sorted(map(repr, named - known))}, which are not options"
+            raise ValueError(msg)
 
 
 def ballot_error(needed: str, have: str) -> KindError:

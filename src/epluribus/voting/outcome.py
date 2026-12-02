@@ -252,6 +252,14 @@ class Pairwise:
                 groups.append(tuple(self.options[j] for j in comp))
         return groups
 
+    def top_cycles(self) -> list[tuple[Any, ...]]:
+        """The cycles inside the Smith set: the ones that stop a Condorcet winner.
+
+        A cycle among options that lose to the Smith set doesn't affect the winner.
+        """
+        top = set(self.smith_set)
+        return [c for c in self.cycles() if set(c) <= top]
+
     @property
     def has_cycle(self) -> bool:
         """True when the majority relation has a cycle (it is not transitive)."""
@@ -270,10 +278,10 @@ class Pairwise:
         cw = self.condorcet_winner
         if cw is not None:
             top = f"Condorcet winner: {fmt(cw)}"
-        elif self.has_cycle:
+        elif self.top_cycles():
             top = (
                 "no Condorcet winner (cycle: "
-                + "; ".join(" ".join(fmt(o) for o in c) for c in self.cycles())
+                + "; ".join(" ".join(fmt(o) for o in c) for c in self.top_cycles())
                 + ")"
             )
         else:

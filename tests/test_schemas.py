@@ -70,6 +70,8 @@ class Ballots(BaseModel):
     full: Annotated[list[Mood], ep.Ranking(complete=True)]
     approve: list[Literal["a", "b"]]
     scores: Annotated[Ratings, ep.Scores()]
+    maybe_ranking: Annotated[list[Literal["a", "b"]], ep.Ranking()] | None = None
+    maybe_scores: Annotated[Ratings, ep.Scores()] | None = None
 
 
 SCHEMAS = [Everything, Vote, Markers, Ballots]

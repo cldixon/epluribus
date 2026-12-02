@@ -206,7 +206,7 @@ claude-haiku-5-5   Brooks     no winner  Diaz     Diaz  Diaz   Diaz       Diaz  
 
 ### One voice per model
 
-Pooled ballots give each model as many votes as it has valid answers. A model that fails more often counts for less. Use `balance` to weight the ballots so that every group counts equally in total:
+Pooled ballots give each model as many votes as it has valid answers. A model that fails more often counts for less. Use `balance` to weight the ballots so that every group's counted ballots weigh the same in total. Abstentions, such as ballots struck by `exclude`, don't count toward a group's weight:
 
 ```python
 rs["ranking"].elect("irv", balance="model")

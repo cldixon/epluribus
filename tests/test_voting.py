@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import random
+from enum import Enum
 from typing import Annotated, Any, Literal
 
 import numpy as np
@@ -295,7 +296,7 @@ def test_unknown_rule_and_candidates() -> None:
     p = ranked({"AB": 1})
     with pytest.raises(ValueError, match="unknown rule"):
         v.elect(p, "dictator")
-    with pytest.raises(ValueError, match="unknown candidates"):
+    with pytest.raises(ValueError, match="unknown option"):
         p.restrict(["Z"])
     assert v.elect(p, "ranked_choice").rule == "irv"
 
@@ -544,7 +545,7 @@ def test_kind_errors_for_votes(rs: ep.ResultSet) -> None:
         rs["choice"].first_choices()
     with pytest.raises(ep.KindError):
         rs["ranking"].freq()
-    with pytest.raises(ValueError, match="exclude"):
+    with pytest.raises(ValueError, match="unknown option"):
         rs["choice"].elect(exclude=["nobody"])
 
 
@@ -629,3 +630,106 @@ def test_cache_round_trip(tmp_path: Any) -> None:
     assert b.usage()["cache_hits"] == 8
     assert a["full"].values() == b["full"].values()
     assert a["scores"].array().tolist() == b["scores"].array().tolist()
+
+
+# --- regressions from review --------------------------------------------------------------
+
+
+def test_approval_threshold_nobody_reaches() -> None:
+    p = v.Profile.from_ballots("scores", "abc", [(1, 2, 3), (3, 2, 1)])
+    out = v.approval(p, threshold=5)
+    assert out.winners == ()
+    assert out.abstained == 2
+    assert out.notes == ("no ballot approves any option",)
+
+
+def test_balance_survives_exclude() -> None:
+    # Group x: one vote for a, three abstentions. Group y: four votes for b.
+    ballots = ["a"] + ["abstain"] * 3 + ["b"] * 4
+    groups = ["x"] * 4 + ["y"] * 4
+    p = v.Profile.from_ballots(
+        "choice", ("a", "b", "abstain"), ballots, groups=groups, balance=True
+    )
+    q = p.restrict(["a", "b"])
+    assert v.plurality(q).tally == pytest.approx({"a": 2.5, "b": 2.5})
+    assert q.n == pytest.approx(5)
+
+
+def test_balance_with_exclude_end_to_end(rs: ep.ResultSet) -> None:
+    p = rs["choice"].ballots(exclude=["abstain"], balance="model")
+    totals = p.weights * p.strata.sum(axis=1)
+    assert totals[0] == pytest.approx(totals[1])
+
+
+def test_unknown_options_raise() -> None:
+    p = ranked({"AB": 1})
+    with pytest.raises(TypeError, match="tie"):
+        v.elect(p, "irv", tie="all")
+    with pytest.raises(TypeError, match="bogus"):
+        v.elect_all(p, ["irv", "borda"], bogus=1)
+    with pytest.raises(TypeError, match="bogus"):
+        v.win_shares(p, ["irv"], reps=2, bogus=1)
+    # An option one of the rules takes is fine.
+    assert v.elect_all(p, ["irv", "borda"], ties="all")
+
+
+def test_condorcet_note_names_the_top_tie_not_a_lower_cycle() -> None:
+    # a and b tie head to head and beat everyone else; c, d, e cycle below them.
+    ballots = [
+        ["a", "b", "c", "d", "e"],
+        ["b", "a", "d", "e", "c"],
+        ["a", "b", "e", "c", "d"],
+        ["b", "a", "c", "d", "e"],
+        ["a", "b", "d", "e", "c"],
+        ["b", "a", "e", "c", "d"],
+    ]
+    p = v.Profile.from_ballots("ranking", "abcde", ballots)
+    pw = v.pairwise(p)
+    assert pw.smith_set == ("a", "b")
+    assert pw.has_cycle
+    assert pw.top_cycles() == []
+    assert v.condorcet(p).notes == ("tie at the top: a, b",)
+    assert "tie at the top" in repr(pw)
+
+
+def test_bad_hand_built_ballots() -> None:
+    with pytest.raises(ValueError, match="not options"):
+        v.Profile.from_ballots("ranking", "ab", [["a", "z"]])
+    with pytest.raises(ValueError, match="not options"):
+        v.Profile.from_ballots("choice", "ab", ["z"])
+    with pytest.raises(ValueError, match="finite"):
+        v.Profile.from_ballots("scores", "ab", [(1, float("nan"))])
+
+
+def test_star_with_three_finalists_shows_head_to_head_wins() -> None:
+    # All three tie on mean score and in a head-to-head cycle, so all go through.
+    ballots = [{"a": 2, "b": 1, "c": 0}, {"a": 0, "b": 2, "c": 1}, {"a": 1, "b": 0, "c": 2}]
+    out = v.star(v.Profile.from_ballots("scores", "abc", ballots))
+    assert out.measure == "runoff head-to-head wins"
+    assert out.tally == {"a": 1, "b": 1, "c": 1}
+    assert out.winners == ("a", "b", "c")
+
+
+class Mood(Enum):
+    CALM = "calm"
+    TENSE = "tense"
+    GLAD = "glad"
+
+
+def test_enum_options_by_value() -> None:
+    p = v.Profile.from_ballots("ranking", tuple(Mood), [[Mood.CALM, Mood.GLAD], [Mood.TENSE]])
+    q = p.restrict(["calm", Mood.GLAD])
+    assert q.options == (Mood.CALM, Mood.GLAD)
+    assert q.abstained == 1
+    with pytest.raises(ValueError, match="unknown option"):
+        p.restrict(["happy"])
+
+
+def test_empty_candidates_is_an_error(rs: ep.ResultSet) -> None:
+    with pytest.raises(ValueError, match="at least one candidate"):
+        rs["full"].elect(candidates=[])
+
+
+def test_tallies_are_plain_floats() -> None:
+    p = v.Profile.from_ballots("choice", "ab", ["a", "b", "a"])
+    assert all(type(x) is float for x in v.plurality(p).tally.values())

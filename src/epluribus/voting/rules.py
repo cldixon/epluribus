@@ -263,7 +263,7 @@ def condorcet(p: Profile) -> Outcome:
     cw = pw.condorcet_winner
     notes: tuple[str, ...] = ()
     if cw is None and len(p.options) > 1:
-        cyc = pw.cycles()
+        cyc = pw.top_cycles()
         if cyc:
             notes = ("majority cycle: " + "; ".join(" ".join(map(fmt, c)) for c in cyc),)
         else:
@@ -315,10 +315,14 @@ def approval(p: Profile, threshold: float | None = None) -> Outcome:
         threshold: For score ballots, the lowest score that counts as approval.
     """
     a = p.as_approval(threshold)
+    if a.n <= EPS:
+        notes = ("no ballot approves any option",)
+        tally = dict.fromkeys(a.options, 0.0)
+        return Outcome("approval", (), tally, "approvals", notes=notes, **_base(a))
     tally = dict.fromkeys(a.options, 0.0)
     for b, c in zip(a.ballots, a.counts, strict=True):
         for o in b:
-            tally[o] += c
+            tally[o] += float(c)
     return Outcome("approval", _best(tally), tally, "approvals", **_base(a))
 
 
@@ -372,6 +376,7 @@ def star(p: Profile) -> Outcome:
     else:
         finalists += tied
     finalists = [o for o in p.options if o in finalists]
+    measure = "runoff preferences"
     prefs = {o: float(sum(c[idx[o], idx[x]] for x in finalists if x != o)) for o in finalists}
     if len(finalists) == 2:
         a, b = finalists
@@ -386,11 +391,12 @@ def star(p: Profile) -> Outcome:
             for o in finalists
         }
         winners = _best(wins)
+        prefs, measure = wins, "runoff head-to-head wins"
     return Outcome(
         "star",
         winners,
         prefs,
-        "runoff preferences",
+        measure,
         rounds=(means, prefs),
         notes=tuple(notes),
         **base,
@@ -483,10 +489,12 @@ def elect(p: Profile, rule: str | Callable[..., Outcome] = "plurality", **option
         rule: A rule name from `RULES` (or an alias such as `"ranked_choice"`), or
             your own function `fn(profile, **options) -> Outcome`.
         **options: Passed to the rule, for example `ties="all"` for IRV or
-            `threshold=4` for approval voting on score ballots.
+            `threshold=4` for approval voting on score ballots. An option the rule
+            doesn't take raises `TypeError`.
     """
-    _, fn = get_rule(rule)
-    return fn(p, **_accepted(fn, options))
+    name, fn = get_rule(rule)
+    _check_options([(name, fn)], options)
+    return fn(p, **options)
 
 
 def _accepted(fn: Callable[..., Any], options: dict[str, Any]) -> dict[str, Any]:
@@ -496,19 +504,29 @@ def _accepted(fn: Callable[..., Any], options: dict[str, Any]) -> dict[str, Any]
     return {k: v for k, v in options.items() if k in params}
 
 
+def _check_options(rules: list[tuple[str, Callable[..., Any]]], options: dict[str, Any]) -> None:
+    """Raise `TypeError` for an option that none of the rules takes, such as a typo."""
+    unused = [k for k in options if not any(k in _accepted(fn, {k: 1}) for _, fn in rules)]
+    if unused:
+        names = ", ".join(n for n, _ in rules)
+        raise TypeError(f"no rule here ({names}) takes option(s) {unused}")
+
+
 def elect_all(
     p: Profile, rules: Sequence[str | Callable[..., Outcome]] | None = None, **options: Any
 ) -> Election:
     """Count a profile with several rules. By default, every rule that fits the ballots.
 
-    Options go to the rules that take them (`ties`, `seed`, `threshold`).
+    Options go to the rules that take them (`ties`, `seed`, `threshold`). An option
+    that none of the rules takes raises `TypeError`.
     """
     names = (
         list(rules) if rules is not None else rules_for(p.type, threshold=options.get("threshold"))
     )
+    found = [get_rule(r) for r in names]
+    _check_options(found, options)
     out = Election()
-    for r in names:
-        name, fn = get_rule(r)
+    for name, fn in found:
         out[name] = fn(p, **_accepted(fn, options))
     return out
 
@@ -534,6 +552,7 @@ def win_shares(
             rules if rules is not None else rules_for(p.type, threshold=options.get("threshold"))
         )
     ]
+    _check_options(names, options)
     rng = np.random.default_rng(seed)
     acc: dict[str, dict[Any, float]] = {n: dict.fromkeys(p.options, 0.0) for n, _ in names}
     for _ in range(reps):

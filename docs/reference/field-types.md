@@ -14,7 +14,7 @@ epluribus reads each field's type in your schema and decides its **kind**. The k
 | `str`, and anything else | text | `sample`, `values` |
 | `X \| None` | the kind of `X` | `None` counts as missing |
 
-Every field also has `values()`, `n`, `missing`, `array()`, `summary()` and `sample()`. Fields that support a mean also support `diff()`, as do categorical, multi-select and ranking fields.
+Every field also has `values()`, `n`, `missing`, `array()`, `summary()` and `sample()`. Boolean, ordinal, numeric, categorical, multi-select and ranking fields also support `diff()`. For a ranking, it compares first-choice shares.
 
 Categorical, ordinal, boolean, multi-select, ranking and score fields are also ballots. They support `elect`, `elect_all` and `win_shares`. Which voting rules apply depends on the kind; see [Voting](../guides/voting.md).
 
@@ -58,7 +58,7 @@ class Ranked(BaseModel):
     full: Annotated[list[Literal["a", "b", "c"]], ep.Ranking(complete=True)]  # must rank all
 ```
 
-A ranking that lists an option twice, or a complete ranking that leaves one out, fails validation. The call becomes an `invalid_output` record. The schema sent to the model states the rule in the field's description.
+A ranking that lists an option twice, or a complete ranking that leaves one out, fails validation. The call becomes an `invalid_output` record. The schema sent to the model states the rule in the field's description. If you give the field a description of your own, yours replaces it, so say the rule there too.
 
 ## Scores
 
