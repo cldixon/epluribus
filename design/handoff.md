@@ -21,6 +21,14 @@ This document is the hand-off from a design conversation to an implementation
 session. It covers what exists, the decisions already made, where the boundaries
 are, and where the project could go.
 
+> **Status (2026-12-02, voting).** Answers can be counted as ballots. Field kinds `ranking`
+> (`ep.Ranking()`) and `scores` (`ep.Scores()`) join `multi_select` (approval) and the leveled
+> kinds (single choice). `epluribus.voting` holds pure rules (plurality, majority, top-two, IRV,
+> Borda, Condorcet, Copeland, Schulze, approval, score, STAR), pairwise diagnostics and
+> bootstrap win shares; `FieldView.elect / elect_all / win_shares / pairwise` reach them. Future
+> work: multi-winner and proportional rules (STV, D'Hondt), ranked pairs, a real two-round runoff
+> as a follow-up run (a natural use of the program layer), and formal specs of the rules.
+
 ---
 
 ## 1. What's in this repo

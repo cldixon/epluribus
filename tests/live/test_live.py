@@ -89,3 +89,39 @@ def test_openai():
     model = os.environ.get("EPLURIBUS_OPENAI_MODEL", "gpt-5-mini")
     rs = ep.run(TASK, OpenAIClient(model, effort="low"), n=2, grid=GRID)
     check(rs, "openai")
+
+
+def _check_ballots(rs: ep.ResultSet) -> None:
+    # Invalid rankings are kept as records, not retried; the API must accept the schema.
+    assert not [r for r in rs.errors if r.error_kind != "invalid_output"], [
+        (r.error_kind, r.error) for r in rs.errors
+    ]
+    assert rs.ok, [(r.error_kind, r.error, r.raw_text) for r in rs.errors]
+    for b in rs.ok["full"].values():
+        assert len(set(b)) == len(b) == 2  # Mood has two options
+    assert rs["full"].elect_all()
+    assert rs["scores"].elect("star").n
+
+
+@needs_anthropic
+def test_anthropic_ballots():
+    """The API accepts ranking and score ballots, and the answers count as votes."""
+    from epluribus.clients.anthropic import AnthropicClient
+
+    from ..test_schemas import Ballots
+
+    task = ep.Task("You are $role. Vote for the town's new mascot: a, b or c.", Ballots)
+    rs = ep.run(task, AnthropicClient(ANTHROPIC_MODEL, effort="low"), n=1, grid=GRID)
+    _check_ballots(rs)
+
+
+@pytest.mark.skipif(not os.environ.get("OPENAI_API_KEY"), reason="needs OPENAI_API_KEY")
+def test_openai_ballots():
+    from epluribus.clients.openai import OpenAIClient
+
+    from ..test_schemas import Ballots
+
+    model = os.environ.get("EPLURIBUS_OPENAI_MODEL", "gpt-5-mini")
+    task = ep.Task("You are $role. Vote for the town's new mascot: a, b or c.", Ballots)
+    rs = ep.run(task, OpenAIClient(model, effort="low"), n=1, grid=GRID)
+    _check_ballots(rs)

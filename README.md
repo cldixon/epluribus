@@ -44,6 +44,7 @@ rs = ep.run(task, models, n=30, grid={"role": ["a retiree", "a cyclist"]})
 rs["choice"].freq()  # shares with 95% intervals
 rs.group_by("model", "role")["confidence"].mean()  # means with bootstrap intervals
 rs.usage()  # calls, tokens, cost, errors
+rs["choice"].elect("majority", exclude=["abstain"])  # does a majority approve?
 df = rs.to_pandas()  # one row per sample, with metadata
 ```
 
@@ -54,6 +55,7 @@ Use `ep.FakeClient("model-a")` instead of a real client to try everything offlin
 - **Every sample is kept**, with its prompt, model snapshot, tokens, latency and cost.
 - **Failures are data.** Refusals and invalid answers are recorded, not retried.
 - **Cheap reruns.** A disk cache keyed on each sample; raising `n` only makes the new calls.
+- **Voting rules.** Count answers as ballots: plurality, ranked choice, Borda, Condorcet, approval, score and STAR. Compare rules and see how stable each winner is.
 - **No logprobs needed**, so it works with frontier APIs.
 
 Simulated answers show a model's tendencies. They are not real voters or customers.

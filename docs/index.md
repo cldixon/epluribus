@@ -35,6 +35,7 @@ rs.usage()  # calls, tokens, cost, errors
 - **Model comparisons.** Where do two models disagree?
 - **Decision-space sweeps.** Vary roles, framings and constraints, and find where the answer flips.
 - **Robustness checks.** Ask the same question in several phrasings. Trust only findings that survive.
+- **Elections.** Treat answers as ballots and count them with plurality, ranked choice, Borda, Condorcet, approval, score and STAR rules. See where the rules disagree, and how stable each winner is.
 
 ## Features
 
@@ -44,6 +45,7 @@ rs.usage()  # calls, tokens, cost, errors
 - **Failures are data.** A failed call becomes a record with an error kind. One failure never stops a run.
 - **Cheap reruns.** A cache keyed on each sample makes reruns free. Raising `n` only makes the new calls.
 - **Any provider.** Anthropic and OpenAI clients are included, and a fake client runs everything offline. You can mix providers in one run.
+- **Voting rules.** Single-choice, ranked, approval and score ballots, each counted only by the rules that fit it. Ties are reported, never broken at random.
 - **No logprobs needed.** epluribus only samples, so it works with frontier APIs that don't expose token probabilities.
 
 ## Next steps

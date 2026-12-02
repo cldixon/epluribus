@@ -37,6 +37,9 @@ replaced: never reuse a version.
   how fields are summarized.
 - A failed call becomes a `Record` with `error` and `error_kind`; one failure never stops a run.
   Refusals and invalid answers are kept, not retried (retrying them biases results).
+- Voting rules (`src/epluribus/voting/rules.py`) are small, pure functions from a `Profile` to an
+  `Outcome`. Ties are reported as several winners, never broken silently or at random. Each rule
+  has textbook tests with known answers in `tests/test_voting.py`.
 - Tests stay offline: `FakeClient`, or provider SDKs over a mocked HTTP transport
   (`tests/test_clients.py`).
 - Docs examples are tests. When the public API changes, update `docs/` and keep

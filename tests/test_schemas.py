@@ -57,7 +57,22 @@ class Markers(BaseModel):
     tags: list[str]
 
 
-SCHEMAS = [Everything, Vote, Markers]
+class Ratings(BaseModel):
+    a: int = Field(ge=0, le=5)
+    b: int = Field(ge=0, le=5)
+
+
+class Ballots(BaseModel):
+    """Every ballot type voting counts."""
+
+    choice: Literal["a", "b", "abstain"]
+    ranking: Annotated[list[Literal["a", "b", "c"]], ep.Ranking()]
+    full: Annotated[list[Mood], ep.Ranking(complete=True)]
+    approve: list[Literal["a", "b"]]
+    scores: Annotated[Ratings, ep.Scores()]
+
+
+SCHEMAS = [Everything, Vote, Markers, Ballots]
 
 
 def walk(node: Any, path: str = "$"):
@@ -87,6 +102,14 @@ def test_anthropic_schema_is_supported(schema: type[BaseModel]) -> None:
         score = sent["properties"]["score"]["description"]
         assert "1 = low, 5 = high" in score
         assert "maximum: 5" in score
+
+
+def test_ranking_rule_reaches_the_model() -> None:
+    for sent in (anthropic.transform_schema(Ballots), to_strict_json_schema(Ballots)):
+        ranking = sent["properties"]["ranking"]
+        assert "at most once" in ranking["description"]
+        assert ranking["items"]["enum"] == ["a", "b", "c"]
+        assert not {"uniqueItems", "minItems", "maxItems"} & set(ranking)
 
 
 @pytest.mark.parametrize("schema", SCHEMAS, ids=lambda s: s.__name__)
