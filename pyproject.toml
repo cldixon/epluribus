@@ -1,6 +1,6 @@
 [project]
 name = "epluribus"
-version = "0.1.1"
+version = "0.2.0"
 description = "Sample LLMs many times on a structured question and summarize the answers by type."
 readme = "README.md"
 license = "MIT"

@@ -119,3 +119,4 @@ In a notebook, results display as HTML tables.
 - [Polls and model comparisons](guides/polls.md)
 - [Sweeps](guides/sweeps.md): roles, framings and phrasings
 - [Work with results](guides/results.md)
+- [Voting](guides/voting.md): count answers as ballots and hold an election

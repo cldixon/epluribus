@@ -15,6 +15,7 @@ Task(template, schema, system)        Clients: agenerate(prompt, schema, ...) ->
                           |
    rs["field"]  -> FieldView: freq, mean, ... (by the field's kind)
    rs.group_by(...)["field"] -> one result per group
+   rs["field"].elect(rule) -> Outcome: the answers counted as ballots
    rs.filter / usage / summary / to_pandas / arrays
 ```
 
@@ -28,7 +29,9 @@ Each call gets a seed from the run's `seed`, its cell, its model (or mix) and it
 
 Every share comes with a 95% **Wilson** interval, which behaves well with small samples and with shares near 0 or 1. Means and medians come with 95% **percentile bootstrap** intervals. Differences between groups use **Newcombe** intervals for shares and bootstrap intervals for means.
 
-These intervals describe sampling noise: how much the estimate would move if you drew another `n` samples from the same model with the same prompt. They don't describe anything outside that.
+Voting results use the bootstrap too. `win_shares()` resamples the ballots and reports how often each option wins under each rule. See [Voting](guides/voting.md#how-stable-is-the-winner).
+
+These intervals and win shares describe sampling noise: how much the estimate would move if you drew another `n` samples from the same model with the same prompt. They don't describe anything outside that.
 
 ## Limits
 
