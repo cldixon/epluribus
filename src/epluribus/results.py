@@ -15,9 +15,20 @@ from .errors import KindError
 from .fields import FieldSpec, Kind, schema_specs
 from .records import Record
 from .stats import Interval, bootstrap, bootstrap_diff, entropy, newcombe_diff, wilson
+from .voting import Election, Outcome, Pairwise, Profile, WinShares
+from .voting import rules as _rules
 
 _LEVELED = {Kind.CATEGORICAL, Kind.ORDINAL, Kind.BOOLEAN}
 _ORDERED = {Kind.ORDINAL, Kind.NUMERIC, Kind.BOOLEAN}
+_BALLOTS = {
+    Kind.CATEGORICAL: "choice",
+    Kind.ORDINAL: "choice",
+    Kind.BOOLEAN: "choice",
+    Kind.RANKING: "ranking",
+    Kind.MULTI_SELECT: "approval",
+    Kind.SCORES: "scores",
+}
+Rule = str | Callable[..., Outcome]
 
 
 # ===========================================================================
@@ -145,6 +156,164 @@ class FieldView:
         self._need({Kind.MULTI_SELECT}, "mean_selected")
         return bootstrap([len(set(v)) for v in self.values()], np.mean)
 
+    # --- rankings and scores --------------------------------------------------------
+
+    def first_choices(self) -> Shares:
+        """Share of ballots ranking each option first, with 95% Wilson intervals (rankings).
+
+        Empty rankings are left out of `n`.
+        """
+        self._need({Kind.RANKING}, "first_choices")
+        c, n = self._first_counts()
+        return Shares({o: wilson(c.get(o, 0), n) for o in self.spec.levels or ()})
+
+    def _first_counts(self) -> tuple[Counter[Any], int]:
+        firsts = [v[0] for v in self.values() if v]
+        return Counter(firsts), len(firsts)
+
+    def mean_scores(self) -> Shares:
+        """Mean score of each option, with 95% bootstrap intervals (score ballots)."""
+        self._need({Kind.SCORES}, "mean_scores")
+        m = self.array()
+        m = m[~np.isnan(m).any(axis=1)] if len(m) else m
+        out = Shares({o: bootstrap(m[:, i], np.mean) for i, o in enumerate(self.spec.levels or ())})
+        out.value_header = "mean score"
+        return out
+
+    # --- voting --------------------------------------------------------------------
+
+    def ballots(
+        self,
+        candidates: Sequence[Any] | None = None,
+        *,
+        exclude: Sequence[Any] = (),
+        balance: str | None = None,
+    ) -> Profile:
+        """The answers as ballots for an election. Missing answers are left out and counted.
+
+        | Field kind | Ballot type |
+        |---|---|
+        | categorical, ordinal, boolean | choice |
+        | ranking (`ep.Ranking()`) | ranking |
+        | multi-select | approval |
+        | scores (`ep.Scores()`) | scores |
+
+        Args:
+            candidates: The options that stand. Others are struck from every ballot;
+                a ballot left with no candidate abstains. Default: every option.
+                An Enum option can be named by its member or its value.
+            exclude: Options to strike, such as `"abstain"`.
+            balance: A name to group by, such as `"model"`. Ballots are weighted so
+                that every group counts equally in total, and `win_shares`
+                resamples within each group.
+        """
+        btype = _BALLOTS.get(self.spec.kind)
+        if btype is None:
+            msg = (
+                f"voting needs a choice, ranking, approval or score field; "
+                f"{self.spec.name!r} is {self.spec.kind}"
+            )
+            raise KindError(msg)
+        present = [
+            (r, getattr(r.output, self.spec.name))
+            for r in self._records
+            if r.ok and getattr(r.output, self.spec.name) is not None
+        ]
+        groups = [_safe_get(r, balance) for r, _ in present] if balance else None
+        p = Profile.from_ballots(
+            btype,  # ty: ignore[invalid-argument-type]
+            self.spec.levels or (),
+            [v for _, v in present],
+            groups=groups,
+            balance=balance is not None,
+            scale=(self.spec.lo, self.spec.hi),
+            missing=len(self._records) - len(present),
+        )
+        struck = {p.option(o) for o in exclude}
+        named = p.options if candidates is None else [p.option(o) for o in candidates]
+        keep = [o for o in named if o not in struck]
+        return p.restrict(keep) if tuple(keep) != p.options else p
+
+    def elect(
+        self,
+        rule: Rule = "plurality",
+        *,
+        candidates: Sequence[Any] | None = None,
+        exclude: Sequence[Any] = (),
+        balance: str | None = None,
+        **options: Any,
+    ) -> Outcome:
+        """Count the answers as ballots with one voting rule.
+
+        Args:
+            rule: A rule name: `"plurality"`, `"majority"`, `"top_two"`, `"irv"`
+                (or `"ranked_choice"`), `"borda"`, `"condorcet"`, `"copeland"`,
+                `"schulze"`, `"approval"`, `"score"` or `"star"`. Or your own
+                function `fn(profile, **options) -> Outcome`.
+            candidates: See `ballots`.
+            exclude: See `ballots`.
+            balance: See `ballots`.
+            **options: Passed to the rule, such as `ties=` for IRV or `threshold=`
+                for approval voting on score ballots.
+
+        Raises:
+            KindError: If the rule can't count this field's ballots, such as IRV on
+                a single-choice field.
+        """
+        p = self.ballots(candidates, exclude=exclude, balance=balance)
+        return _rules.elect(p, rule, **options)
+
+    def elect_all(
+        self,
+        rules: Sequence[Rule] | None = None,
+        *,
+        candidates: Sequence[Any] | None = None,
+        exclude: Sequence[Any] = (),
+        balance: str | None = None,
+        **options: Any,
+    ) -> Election:
+        """Count the same ballots with several rules, side by side.
+
+        By default, every rule that fits the field. `Election.agree` says whether they
+        picked the same winner. Arguments as in `elect`.
+        """
+        p = self.ballots(candidates, exclude=exclude, balance=balance)
+        return _rules.elect_all(p, rules, **options)
+
+    def win_shares(
+        self,
+        rules: Sequence[Rule] | None = None,
+        *,
+        reps: int = 1000,
+        seed: int = 0,
+        candidates: Sequence[Any] | None = None,
+        exclude: Sequence[Any] = (),
+        balance: str | None = None,
+        **options: Any,
+    ) -> WinShares:
+        """How often each option wins under each rule, over bootstrap resamples of the ballots.
+
+        A win share measures how stable the result is under sampling noise. It is not
+        the chance of winning a real election. Ties split the win; resamples with no
+        winner count under `"(no winner)"`. Other arguments as in `elect_all`.
+        """
+        p = self.ballots(candidates, exclude=exclude, balance=balance)
+        return _rules.win_shares(p, rules, reps=reps, seed=seed, **options)
+
+    def pairwise(
+        self,
+        *,
+        candidates: Sequence[Any] | None = None,
+        exclude: Sequence[Any] = (),
+        balance: str | None = None,
+    ) -> Pairwise:
+        """Head-to-head counts between every pair of options (ranking and score fields).
+
+        The result tells you the Condorcet winner and loser, the Smith set, and
+        whether the majority preferences contain a cycle.
+        """
+        return _rules.pairwise(self.ballots(candidates, exclude=exclude, balance=balance))
+
     # --- text --------------------------------------------------------------------
 
     def sample(self, k: int = 5, seed: int = 0) -> list[Any]:
@@ -158,8 +327,9 @@ class FieldView:
         """This field minus the same field in another set of results.
 
         Categorical and multi-select fields: the difference in share for each
-        level (Newcombe intervals). Boolean: difference in rate. Ordinal and
-        numeric: difference in means (bootstrap interval).
+        level (Newcombe intervals). Rankings: the difference in first-choice
+        share. Boolean: difference in rate. Ordinal and numeric: difference in
+        means (bootstrap interval).
         """
         if self.spec.kind == Kind.BOOLEAN:
             a, b = self.values(), other.values()
@@ -171,11 +341,17 @@ class FieldView:
             return Differences(
                 {lvl: newcombe_diff(ca[lvl], self.n, cb.get(lvl, 0), other.n) for lvl in ca}
             )
-        raise KindError(f"diff() doesn't apply to text field {self.spec.name!r}")
+        if self.spec.kind == Kind.RANKING:
+            (ca, na), (cb, nb) = self._first_counts(), other._first_counts()
+            return Differences(
+                {o: newcombe_diff(ca[o], na, cb[o], nb) for o in self.spec.levels or ()}
+            )
+        msg = f"diff() doesn't apply to {self.spec.kind} field {self.spec.name!r}"
+        raise KindError(msg)
 
     # --- encoding ------------------------------------------------------------------
 
-    def array(self) -> np.ndarray:
+    def array(self) -> np.ndarray:  # noqa: PLR0911
         """Answers encoded for numeric work, one row per record.
 
         | Kind | Encoding | Missing |
@@ -185,7 +361,11 @@ class FieldView:
         | ordinal | the level if numeric, else its rank | NaN |
         | numeric | float | NaN |
         | multi-select | 0/1 matrix, one column per option | all 0 |
+        | ranking | matrix of positions (1 = first), one column per option | NaN |
+        | scores | matrix of scores, one column per option | NaN |
         | text | object array | None |
+
+        In a ranking matrix, an option the ballot leaves out is NaN.
         """
         vals = self.values(include_missing=True)
         k = self.spec.kind
@@ -202,6 +382,18 @@ class FieldView:
                 for opt in v or []:
                     m[i, levels.index(opt)] = 1
             return m
+        if k == Kind.RANKING:
+            r = np.full((len(vals), len(levels)), np.nan)
+            for i, v in enumerate(vals):
+                for pos, opt in enumerate(v or []):
+                    r[i, levels.index(opt)] = pos + 1
+            return r
+        if k == Kind.SCORES:
+            s = np.full((len(vals), len(levels)), np.nan)
+            for i, v in enumerate(vals):
+                if v is not None:
+                    s[i] = [float(getattr(v, str(o))) for o in levels]
+            return s
         return np.array(vals, dtype=object)
 
     # --- summary -------------------------------------------------------------------
@@ -235,6 +427,12 @@ class FieldView:
             )
         elif k == Kind.MULTI_SELECT:
             s.update(freq=self.freq(), mean_selected=self.mean_selected())
+        elif k == Kind.RANKING:
+            s.update(first_choice=self.first_choices())
+            pw = self.pairwise()
+            s.update(condorcet_winner=pw.condorcet_winner)
+        elif k == Kind.SCORES:
+            s.update(mean_scores=self.mean_scores())
         else:
             s.update(examples=self.sample(3))
         return s
@@ -517,6 +715,34 @@ class GroupedField:
     def mean_selected(self) -> ByGroup:
         """See `FieldView.mean_selected`."""
         return self._each(lambda v: v.mean_selected())
+
+    def first_choices(self) -> ByGroup:
+        """See `FieldView.first_choices`."""
+        return self._each(lambda v: v.first_choices())
+
+    def mean_scores(self) -> ByGroup:
+        """See `FieldView.mean_scores`."""
+        return self._each(lambda v: v.mean_scores())
+
+    def elect(self, rule: Rule = "plurality", **kw: Any) -> ByGroup:
+        """One election per group. See `FieldView.elect`."""
+        return self._each(lambda v: v.elect(rule, **kw))
+
+    def elect_all(self, rules: Sequence[Rule] | None = None, **kw: Any) -> ByGroup:
+        """Several rules per group, one row per group and one column per rule.
+
+        See `FieldView.elect_all`.
+        """
+        return self._each(lambda v: v.elect_all(rules, **kw))
+
+    def win_shares(self, rule: Rule = "plurality", **kw: Any) -> ByGroup:
+        """Win shares under one rule, one row per group. See `FieldView.win_shares`."""
+        name, _ = _rules.get_rule(rule)
+        return self._each(lambda v: v.win_shares([rule], **kw)[name])
+
+    def pairwise(self, **kw: Any) -> ByGroup:
+        """See `FieldView.pairwise`."""
+        return self._each(lambda v: v.pairwise(**kw))
 
     def sample(self, k: int = 5, seed: int = 0) -> ByGroup:
         """See `FieldView.sample`."""

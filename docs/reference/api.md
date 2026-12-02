@@ -30,6 +30,23 @@
 
 ::: epluribus.Usage
 
+## Voting
+
+::: epluribus.Outcome
+
+::: epluribus.Election
+
+::: epluribus.WinShares
+
+::: epluribus.Pairwise
+
+::: epluribus.Profile
+
+::: epluribus.voting.rules
+    options:
+      show_root_heading: true
+      members_order: source
+
 ## Display and statistics
 
 ::: epluribus.Interval
@@ -79,6 +96,10 @@
 ::: epluribus.Numeric
 
 ::: epluribus.Text
+
+::: epluribus.Ranking
+
+::: epluribus.Scores
 
 ## Errors
 

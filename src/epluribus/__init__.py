@@ -8,6 +8,7 @@ Provider clients load their SDK when imported, so import them from their modules
 
 from importlib.metadata import PackageNotFoundError, version
 
+from . import voting
 from .cache import Cache, DiskCache, MemoryCache
 from .clients.base import Client, Generation
 from .clients.fake import FakeClient
@@ -21,11 +22,22 @@ from .errors import (
     RefusalError,
     TruncatedError,
 )
-from .fields import Categorical, FieldSpec, Kind, Numeric, Ordinal, Text, schema_specs
+from .fields import (
+    Categorical,
+    FieldSpec,
+    Kind,
+    Numeric,
+    Ordinal,
+    Ranking,
+    Scores,
+    Text,
+    schema_specs,
+)
 from .records import Record, ResponseMeta, Usage
 from .results import FieldView, Grouped, GroupedField, ResultSet
 from .sampler import Mix, PlannedCall, Task, arun, plan, run
 from .stats import Interval
+from .voting import Election, Outcome, Pairwise, Profile, WinShares
 
 try:
     __version__ = version("epluribus")
@@ -40,6 +52,7 @@ __all__ = [
     "Client",
     "Differences",
     "DiskCache",
+    "Election",
     "EpluribusError",
     "FakeClient",
     "FieldSpec",
@@ -56,21 +69,28 @@ __all__ = [
     "Mix",
     "Numeric",
     "Ordinal",
+    "Outcome",
+    "Pairwise",
     "PlannedCall",
+    "Profile",
     "ProviderError",
+    "Ranking",
     "Record",
     "RefusalError",
     "ResponseMeta",
     "ResultSet",
+    "Scores",
     "Shares",
     "Summary",
     "Task",
     "Text",
     "TruncatedError",
     "Usage",
+    "WinShares",
     "__version__",
     "arun",
     "plan",
     "run",
     "schema_specs",
+    "voting",
 ]

@@ -93,7 +93,7 @@ class FakeClient(Client):
         )
         return Generation(output=output, meta=meta, raw_text=output.model_dump_json())
 
-    def _fake_value(
+    def _fake_value(  # noqa: PLR0911
         self,
         spec: FieldSpec,
         schema: type[BaseModel],
@@ -110,6 +110,26 @@ class FakeClient(Client):
         if spec.kind == Kind.BOOLEAN:
             t, f = lean(True), lean(False)
             return rng.random() < t / (t + f)
+        if spec.kind == Kind.RANKING:
+            # Plackett-Luce: pick the next option in proportion to its leaning.
+            left = list(spec.levels or ())
+            order = []
+            while left:
+                pick = rng.choices(left, weights=[lean(o) for o in left])[0]
+                order.append(pick)
+                left.remove(pick)
+            if not spec.complete and len(order) > 1 and rng.random() < 0.2:
+                order = order[: rng.randint(1, len(order) - 1)]
+            return order
+        if spec.kind == Kind.SCORES:
+            lo = spec.lo if spec.lo is not None else 0
+            hi = spec.hi if spec.hi is not None else 10
+            out = {}
+            for o in spec.levels or ():
+                mode = lo + (hi - lo) * (_h(f"{context}|{spec.name}|{o}") % 6) / 5
+                x = rng.triangular(lo, hi, mode)
+                out[o] = round(x) if spec.integer else round(x, 2)
+            return out
         if spec.kind == Kind.MULTI_SELECT:
             return [o for o in spec.levels or () if rng.random() < lean(o) / (lean(o) + lean("-"))]
         if spec.kind == Kind.NUMERIC:

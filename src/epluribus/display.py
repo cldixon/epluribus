@@ -22,6 +22,8 @@ def fmt(v: Any) -> str:  # noqa: PLR0911
     """Format one cell."""
     if isinstance(v, Interval):
         return f"{fmt(v.value)} [{fmt(v.lo)}, {fmt(v.hi)}]"
+    if hasattr(v, "_cell"):  # an election outcome inside a table: just the winner
+        return v._cell()
     if isinstance(v, bool) or v is None:
         return str(v)
     if isinstance(v, Enum):
@@ -208,9 +210,13 @@ class Summary(_TableDict):
 def _describe(s: dict[str, Any]) -> str:
     stats = ("mean", "mean_rank", "median", "rate", "mean_selected")
     parts = [f"{key} {format(s[key], '.3f')}" for key in stats if key in s]
-    if "freq" in s:
-        top = sorted(s["freq"].items(), key=lambda kv: -kv[1].value)[:4]
-        parts.append(", ".join(f"{fmt(lvl)} {iv.value:.2f}" for lvl, iv in top))
+    for key, label in (("freq", ""), ("first_choice", "first choice: "), ("mean_scores", "")):
+        if key in s:
+            top = sorted(s[key].items(), key=lambda kv: -kv[1].value)[:4]
+            parts.append(label + ", ".join(f"{fmt(lvl)} {iv.value:.2f}" for lvl, iv in top))
+    if "condorcet_winner" in s:
+        cw = s["condorcet_winner"]
+        parts.append("no Condorcet winner" if cw is None else f"Condorcet winner {fmt(cw)}")
     if "examples" in s:
         parts.append(" | ".join(str(x)[:40] for x in s["examples"]))
     return "; ".join(parts)

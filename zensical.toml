@@ -14,6 +14,7 @@ nav = [
     "guides/sweeps.md",
     "guides/numbers.md",
     "guides/results.md",
+    "guides/voting.md",
     "guides/runs.md",
     "guides/providers.md",
   ] },

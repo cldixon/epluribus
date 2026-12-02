@@ -8,11 +8,15 @@ epluribus reads each field's type in your schema and decides its **kind**. The k
 | `Literal[1, 2, 3]`, `IntEnum`, `int` with both bounds (at most 21 levels), `Annotated[..., ep.Ordinal()]` | ordinal | the categorical ones, plus `mean`, `median`, `quantiles`, `std` |
 | `bool` | boolean | `rate`, `freq`, `counts`, `mean` |
 | `float`, `int` without both bounds | numeric | `mean`, `median`, `std`, `quantiles`, `mode` |
-| `list[Literal[...]]`, `list[Enum]` | multi-select | `freq` (share selecting each option), `counts`, `mean_selected` |
+| `list[Literal[...]]`, `list[Enum]` | multi-select | `freq` (share selecting each option), `counts`, `mean_selected`; an approval ballot |
+| `Annotated[list[Literal[...]], ep.Ranking()]` | ranking | `first_choices`, `pairwise`; a ranked ballot |
+| `Annotated[Model, ep.Scores()]`, one number per option | scores | `mean_scores`; a score ballot |
 | `str`, and anything else | text | `sample`, `values` |
 | `X \| None` | the kind of `X` | `None` counts as missing |
 
-Every field also has `values()`, `n`, `missing`, `array()`, `summary()` and `sample()`. Fields that support a mean also support `diff()`, as do categorical and multi-select fields.
+Every field also has `values()`, `n`, `missing`, `array()`, `summary()` and `sample()`. Boolean, ordinal, numeric, categorical, multi-select and ranking fields also support `diff()`. For a ranking, it compares first-choice shares.
+
+Categorical, ordinal, boolean, multi-select, ranking and score fields are also ballots. They support `elect`, `elect_all` and `win_shares`. Which voting rules apply depends on the kind; see [Voting](../guides/voting.md).
 
 A summary that doesn't fit raises `ep.KindError`, for example `mean()` on a categorical field.
 
@@ -43,6 +47,35 @@ ep.schema_specs(Answer)
 ```
 
 `ep.schema_specs(schema)` shows what epluribus inferred for each field.
+
+## Rankings
+
+`ep.Ranking()` marks a list of options as a ranking, most preferred first:
+
+```python
+class Ranked(BaseModel):
+    order: Annotated[list[Literal["a", "b", "c"]], ep.Ranking()]  # may rank only some
+    full: Annotated[list[Literal["a", "b", "c"]], ep.Ranking(complete=True)]  # must rank all
+```
+
+A ranking that lists an option twice, or a complete ranking that leaves one out, fails validation. The call becomes an `invalid_output` record. The schema sent to the model states the rule in the field's description. If you give the field a description of your own, yours replaces it, so say the rule there too.
+
+## Scores
+
+`ep.Scores()` marks a nested model as a score ballot. The model's fields are the options. Each must be an `int` or `float` with the same bounds:
+
+```python
+class Stars(BaseModel):
+    a: int = Field(ge=0, le=5)
+    b: int = Field(ge=0, le=5)
+
+
+class Scored(BaseModel):
+    stars: Annotated[Stars, ep.Scores()]
+
+
+ep.schema_specs(Scored)
+```
 
 ## Field names
 
