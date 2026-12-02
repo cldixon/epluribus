@@ -38,6 +38,8 @@ rs["concerns"].mean_selected()  # options picked per answer
 rs["reason"].sample(3)  # text: read some answers
 ```
 
+Rankings (`ep.Ranking()`) have `first_choices()` and `pairwise()`. Score ballots (`ep.Scores()`) have `mean_scores()`. Choice, multi-select, ranking and score fields can also be counted as ballots with `elect()`. See [Voting](voting.md).
+
 A summary that doesn't fit the field raises `ep.KindError`:
 
 ```python
@@ -140,7 +142,7 @@ rs.group_by("model")["choice"].freq().to_pandas()  # intervals split into _lo, _
 arrays = rs.arrays()  # NumPy arrays per field
 ```
 
-`arrays()` encodes categories as integer codes, booleans as 0/1, multi-select as a 0/1 matrix, and missing values as -1 or NaN.
+`arrays()` encodes categories as integer codes, booleans as 0/1, and multi-select as a 0/1 matrix. A ranking becomes a matrix of positions (1 = first), and a score ballot a matrix of scores, one column per option. Missing values are -1 or NaN.
 
 Combine results that share a schema with `+`:
 

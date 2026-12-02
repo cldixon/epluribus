@@ -89,6 +89,17 @@ rs.group_by("model").size()
 
 You can put mixes and single models in the same list.
 
+## Is there a majority?
+
+Shares describe the answers. `elect` turns them into a decision. Here, strike the abstentions and ask whether one option has more than half the votes:
+
+```python
+rs["choice"].elect("majority", exclude=["abstain"])
+rs.group_by("model")["choice"].elect("majority", exclude=["abstain"])  # per model
+```
+
+For ranked, approval and score ballots, and for comparing rules, see [Voting](voting.md).
+
 ## Use several providers
 
 Clients from different providers work together:
